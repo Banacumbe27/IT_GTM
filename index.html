@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Audio Classifier</title>
+    <style>
+        :root {
+            --bg: #f7f4ea;
+            --card: #fffdf6;
+            --ink: #1f2a2e;
+            --muted: #5b6b72;
+            --accent: #00796b;
+            --accent-2: #ff6f3c;
+            --track: #e7e0cd;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+            background:
+                radial-gradient(circle at 10% 10%, #ffe4a8 0%, transparent 26%),
+                radial-gradient(circle at 85% 20%, #c7f0e8 0%, transparent 28%),
+                var(--bg);
+            color: var(--ink);
+            display: grid;
+            place-items: center;
+            padding: 20px;
+        }
+
+        .panel {
+            width: min(780px, 100%);
+            background: var(--card);
+            border: 2px solid #d7cfbb;
+            border-radius: 16px;
+            box-shadow: 0 14px 35px rgba(42, 57, 53, 0.12);
+            padding: 20px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: clamp(1.3rem, 2.2vw, 1.8rem);
+            letter-spacing: 0.02em;
+        }
+
+        p {
+            margin: 0;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+
+        .controls {
+            margin-top: 14px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            border: none;
+            border-radius: 10px;
+            padding: 10px 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 120ms ease, opacity 120ms ease;
+        }
+
+        button:hover {
+            transform: translateY(-1px);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .text-input {
+            border: 1px solid #c9bfa5;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font: inherit;
+            min-width: 190px;
+        }
+
+        .start {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .stop {
+            background: var(--accent-2);
+            color: #fff;
+        }
+
+        .status {
+            margin-top: 14px;
+            min-height: 22px;
+            font-weight: 600;
+        }
+
+        .rows {
+            margin-top: 12px;
+            display: grid;
+            gap: 10px;
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 160px 1fr 74px;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .name {
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .track {
+            width: 100%;
+            height: 14px;
+            border-radius: 999px;
+            background: var(--track);
+            overflow: hidden;
+            border: 1px solid #d4cab0;
+        }
+
+        .bar {
+            height: 100%;
+            width: 0;
+            background: linear-gradient(90deg, #0f9d8c, #f6aa1c);
+            transition: width 85ms linear;
+        }
+
+        .pct {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            font-weight: 700;
+        }
+
+        @media (max-width: 620px) {
+            .row {
+                grid-template-columns: 1fr;
+            }
+            .pct {
+                text-align: left;
+            }
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.4.0/dist/speech-commands.min.js"></script>
+</head>
+<body>
+    <main class="panel">
+        <h1>Live Audio Classifier</h1>
+        <p>Uses model.json + metadata.json in this folder. Serve this page over http://localhost for microphone access.</p>
+
+        <div class="controls">
+            <button id="startBtn" class="start" type="button">Start</button>
+            <button id="stopBtn" class="stop" type="button" disabled>Stop</button>
+        </div>
+
+        <div class="controls">
+            <label>
+                <input id="tmMode" type="checkbox" checked>
+                TM parity mode
+            </label>
+            <label>
+                Model Folder
+                <input id="modelFolder" class="text-input" type="text" value="human_tracker_4.0" spellcheck="false">
+            </label>
+            <label>
+                Smoothing
+                <input id="smoothing" type="range" min="0" max="0.99" step="0.01" value="0.00">
+                <span id="smoothingValue">0.00</span>
+            </label>
+            <label>
+                Overlap
+                <input id="overlap" type="range" min="0.5" max="0.99" step="0.01" value="0.50">
+                <span id="overlapValue">0.50</span>
+            </label>
+        </div>
+
+        <div id="status" class="status">Idle</div>
+        <section id="rows" class="rows" aria-live="polite"></section>
+    </main>
+
+    <script>
+        const URL_BASE = new URL("./", window.location.href);
+        const DEFAULT_MODEL_FOLDER = "human_tracker_4.0";
+        const TM_MODE_DEFAULT = true;
+        const TM_SMOOTHING = 0.0;
+        const TM_OVERLAP = 0.5;
+
+        let recognizer = null;
+        let classLabels = [];
+        let smoothedScores = null;
+        let isListening = false;
+        let loadedModelFolder = "";
+
+        const startBtn = document.getElementById("startBtn");
+        const stopBtn = document.getElementById("stopBtn");
+        const statusEl = document.getElementById("status");
+        const rowsEl = document.getElementById("rows");
+        const tmModeEl = document.getElementById("tmMode");
+        const modelFolderEl = document.getElementById("modelFolder");
+        const smoothingEl = document.getElementById("smoothing");
+        const overlapEl = document.getElementById("overlap");
+        const smoothingValueEl = document.getElementById("smoothingValue");
+        const overlapValueEl = document.getElementById("overlapValue");
+
+        let smoothingAlpha = TM_SMOOTHING;
+        let overlapFactor = TM_OVERLAP;
+
+        function setStatus(text, isError = false) {
+            statusEl.textContent = text;
+            statusEl.style.color = isError ? "#b32b2b" : "inherit";
+        }
+
+        function buildRows(labels) {
+            rowsEl.innerHTML = "";
+            labels.forEach((label, index) => {
+                const row = document.createElement("div");
+                row.className = "row";
+                row.innerHTML = `
+                    <div class="name">${label}</div>
+                    <div class="track"><div class="bar" id="bar-${index}"></div></div>
+                    <div class="pct" id="pct-${index}">0.00%</div>
+                `;
+                rowsEl.appendChild(row);
+            });
+        }
+
+        function updateRows(scores) {
+            scores.forEach((score, index) => {
+                const pct = Math.max(0, Math.min(100, score * 100));
+                const bar = document.getElementById(`bar-${index}`);
+                const text = document.getElementById(`pct-${index}`);
+                if (bar) bar.style.width = `${pct.toFixed(2)}%`;
+                if (text) text.textContent = `${pct.toFixed(2)}%`;
+            });
+
+            const topIndex = scores.indexOf(Math.max(...scores));
+            const topLabel = classLabels[topIndex] || `class_${topIndex}`;
+            setStatus(`Listening... Top: ${topLabel}`);
+        }
+
+        function getModelFolder() {
+            const value = modelFolderEl.value.trim().replace(/^\/+|\/+$/g, "");
+            return value || DEFAULT_MODEL_FOLDER;
+        }
+
+        async function createModel(folderName) {
+            const checkpointURL = new URL(`./${folderName}/model.json`, URL_BASE).toString();
+            const metadataURL = new URL(`./${folderName}/metadata.json`, URL_BASE).toString();
+            const instance = speechCommands.create("BROWSER_FFT", undefined, checkpointURL, metadataURL);
+            await instance.ensureModelLoaded();
+            return instance;
+        }
+
+        function smoothScores(current) {
+		if (smoothingAlpha <= 0) {
+			smoothedScores = Array.from(current);
+			return smoothedScores;
+		}
+
+            if (!smoothedScores) {
+                smoothedScores = Array.from(current);
+                return smoothedScores;
+            }
+
+            smoothedScores = smoothedScores.map((prev, i) => {
+                return smoothingAlpha * prev + (1 - smoothingAlpha) * current[i];
+            });
+
+            const total = smoothedScores.reduce((sum, v) => sum + v, 0);
+            if (total > 0) {
+                smoothedScores = smoothedScores.map(v => v / total);
+            }
+            return smoothedScores;
+        }
+
+        async function startListening() {
+            if (isListening) return;
+
+            if (location.protocol === "file:") {
+                setStatus("Open with a local server (http://localhost), not file://", true);
+                return;
+            }
+
+            try {
+                startBtn.disabled = true;
+                const selectedModelFolder = getModelFolder();
+                setStatus(`Loading model from ${selectedModelFolder}...`);
+
+                if (loadedModelFolder && loadedModelFolder !== selectedModelFolder) {
+                    recognizer = null;
+                    classLabels = [];
+                    rowsEl.innerHTML = "";
+                }
+
+                if (!recognizer) {
+                    recognizer = await createModel(selectedModelFolder);
+                    classLabels = recognizer.wordLabels();
+                    buildRows(classLabels);
+                    loadedModelFolder = selectedModelFolder;
+                }
+
+                smoothedScores = null;
+                await recognizer.listen((result) => {
+                    const stable = smoothScores(result.scores);
+                    updateRows(stable);
+                }, {
+                    includeSpectrogram: false,
+                    probabilityThreshold: 0,
+                    invokeCallbackOnNoiseAndUnknown: true,
+                    overlapFactor
+                });
+
+                isListening = true;
+                stopBtn.disabled = false;
+            } catch (error) {
+                setStatus(`Error: ${error && error.message ? error.message : error}`, true);
+                startBtn.disabled = false;
+            }
+        }
+
+        function stopListening() {
+            if (!recognizer || !isListening) return;
+            recognizer.stopListening();
+            isListening = false;
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            setStatus("Stopped");
+        }
+
+        function applyModeFromUI() {
+            const tmMode = tmModeEl.checked;
+            if (tmMode) {
+                smoothingAlpha = TM_SMOOTHING;
+                overlapFactor = TM_OVERLAP;
+                smoothingEl.value = smoothingAlpha.toFixed(2);
+                overlapEl.value = overlapFactor.toFixed(2);
+            } else {
+                smoothingAlpha = Number(smoothingEl.value);
+                overlapFactor = Number(overlapEl.value);
+            }
+            smoothingValueEl.textContent = Number(smoothingEl.value).toFixed(2);
+            overlapValueEl.textContent = Number(overlapEl.value).toFixed(2);
+            smoothingEl.disabled = tmMode;
+            overlapEl.disabled = tmMode;
+        }
+
+        tmModeEl.checked = TM_MODE_DEFAULT;
+        tmModeEl.addEventListener("change", applyModeFromUI);
+        smoothingEl.addEventListener("input", () => {
+            smoothingValueEl.textContent = Number(smoothingEl.value).toFixed(2);
+            if (!tmModeEl.checked) {
+                smoothingAlpha = Number(smoothingEl.value);
+            }
+        });
+        overlapEl.addEventListener("input", () => {
+            overlapValueEl.textContent = Number(overlapEl.value).toFixed(2);
+            if (!tmModeEl.checked) {
+                overlapFactor = Number(overlapEl.value);
+            }
+        });
+        applyModeFromUI();
+
+        startBtn.addEventListener("click", startListening);
+        stopBtn.addEventListener("click", stopListening);
+    </script>
+</body>
+</html>

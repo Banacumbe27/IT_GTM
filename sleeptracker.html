@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Sleep Tracking</title>
+	<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+	<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.4.0/dist/speech-commands.min.js"></script>
+    <link rel="stylesheet" href="sleeptracker.css">
+</head>
+<body>
+	<div class="sky" aria-hidden="true">
+		<div class="sun"></div>
+		<div class="moon"></div>
+		<div class="stars"></div>
+	</div>
+	<main class="wrap">
+		<h1>Sleep Tracking</h1>
+		<p class="sub">Tap start when going to sleep. Tap stop in the morning for analysis.</p>
+
+		<section class="center">
+			<button id="trackBtn" class="track-btn" type="button">Start</button>
+			<div id="status" class="status">Idle</div>
+			<div id="clock" class="clock"></div>
+		</section>
+
+		<section id="report" class="report">
+			<div class="badge watch">No Session Yet</div>
+			<!-- <div class="muted">After stopping, you will see:</div>
+			<div class="muted">You coughed ... times (with timestamps)</div>
+			<div class="muted">You snored ... seconds (with event times)</div> -->
+		</section>
+
+		<section class="trend">
+			<p class="trend-title">Last 7 Sleeps</p>
+			<div class="trend-legend">
+				<span class="legend-item"><span class="legend-bar"></span>Snore (seconds)</span>
+				<span class="legend-item"><span class="legend-line"></span>Cough (times)</span>
+			</div>
+			<div class="trend-chart">
+				<svg id="trendLine" class="trend-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+				<div id="trendBars" class="trend-bars"></div>
+			</div>
+			<div id="trendUnits" class="trend-units"></div>
+			<div id="trendTooltip" class="trend-tooltip" aria-hidden="true"></div>
+		</section>
+	</main>
+
+	<script src="sleeptracker.js">
+		
+	</script>
+</body>
+</html>
