@@ -54,7 +54,6 @@ def preprocess_audio_tm_parity(
 	target_height: int,
 	target_width: int,
 ) -> np.ndarray:
-	# Teachable Machine speech-commands pipeline uses Browser FFT-like spectrograms.
 	frame_length = 1024
 	minimum_samples = frame_length + max(target_height - 1, 0)
 	if audio.shape[0] < minimum_samples:
@@ -76,7 +75,6 @@ def preprocess_audio_tm_parity(
 	)
 	spectrogram = tf.abs(stft)
 
-	# Match TM input layout: [time_frames, freq_bins].
 	spectrogram = spectrogram[:, :target_width]
 	current_frames = int(spectrogram.shape[0])
 	if current_frames < target_height:
@@ -212,7 +210,6 @@ def main() -> None:
 	def audio_callback(indata, frames, time_info, status) -> None:
 		_ = frames, time_info
 		if status:
-			# Keep stream alive even if occasional over/under-runs happen.
 			pass
 		if stop_event.is_set():
 			return
